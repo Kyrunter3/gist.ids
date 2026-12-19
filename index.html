@@ -1,0 +1,152 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LANRemote Gist Link</title>
+<style>
+  html { background: #12141b; }
+  body { max-width: 340px; margin: 24px auto; padding: 14px; border-radius: 10px; background: #1b1e27; color: #e6e8ee; font: 13px Segoe UI, sans-serif; }
+  label { display: block; margin-bottom: 4px; color: #9aa3b5; }
+  .row { display: flex; gap: 6px; margin-bottom: 12px; }
+  input { flex: 1; min-width: 0; padding: 7px; border: 1px solid #3a4052; border-radius: 6px; background: #12141b; color: inherit; font: 12px Consolas, monospace; }
+  button { padding: 7px 12px; border: 0; border-radius: 6px; background: #3b82f6; color: #fff; cursor: pointer; }
+  button:disabled { background: #343a4a; color: #7b8396; cursor: default; }
+  [hidden] { display: none !important; }
+  button.grey { background: #343a4a; }
+  button.del { background: #7f1d1d; }
+  #list { max-height: 140px; overflow-y: auto; }
+  .item { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+  .item span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #msg { min-height: 16px; color: #9aa3b5; }
+  #msg.bad { color: #f87171; }
+  details { margin-top: 14px; color: #9aa3b5; }
+  summary { cursor: pointer; margin-bottom: 6px; }
+  details ol { margin: 6px 0 0; padding-left: 18px; line-height: 1.5; }
+</style>
+<label for="id">Gist ID</label>
+<div class="row"><input id="id" placeholder="paste Gist ID (or gist link)" spellcheck="false"><button id="save" title="Save this Gist ID">💾</button><button id="sync">Sync</button></div>
+<div class="row" id="saverow" hidden><input id="nick" placeholder="nickname for this Gist" maxlength="30"><button id="ok">Save</button><button id="no" class="grey">Cancel</button></div>
+<label for="url">URL</label>
+<div class="row"><input id="url" readonly><button id="open" disabled>Open URL</button><button id="copy" disabled>Copy URL</button></div>
+<div id="msg"></div>
+<label>Saved</label>
+<div id="list"></div>
+<div class="row" style="margin:12px 0 0"><button id="import" style="flex:1">Import my Gists</button><button id="mine" class="grey" style="flex:1">Load my Gist</button></div>
+<details id="tok">
+  <summary>GitHub token (needed to import secret Gists)</summary>
+  <div class="row"><input id="token" type="password" autocomplete="off" spellcheck="false"><button id="tsave">Save</button></div>
+  <button id="tget" class="grey" style="width:100%">Create a token on GitHub</button>
+  <ol>
+    <li>Press the button above (the <b>gist</b> scope is pre-ticked), choose an expiry, click <b>Generate token</b>.</li>
+    <li>Copy the <code>ghp_…</code> token and paste it here, then <b>Save</b>.</li>
+    <li>Press <b>Import my Gists</b>. Saving an empty box removes the token.</li>
+  </ol>
+  <div>Stored only in this browser. Prefer a fine-grained token? Give it the account permission <b>Gists: Read</b>.</div>
+</details>
+<script>
+const $ = id => document.getElementById(id);
+const FILE = "lanremote.txt";   // the file the launcher writes; falls back to the gist's first file
+
+const put = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+const get = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const store = () => put("saved", saved);
+const idOf = () => ($("id").value.match(/[0-9a-f]{20,}/i) || [])[0];   // accepts a bare ID or a full gist link
+let saved = get("saved") || [], askDel = -1, edit = -1;   // saved: [{name, id}]; askDel / edit: index of the row showing "Delete?" / the rename box
+
+const btn = (text, onclick, className = "") => Object.assign(document.createElement("button"), { textContent: text, onclick, className });
+
+function msg(t, bad) { $("msg").textContent = t; $("msg").className = bad ? "bad" : ""; }
+function show(url) { $("url").value = url; $("open").disabled = $("copy").disabled = !url; }
+
+async function sync(id = idOf(), go = false) {
+  show(""); msg("Syncing…");
+  if (!id) return msg("That doesn't look like a Gist ID", true);
+  put("id", id); $("id").value = id;
+  // open the tab now, inside the click, so the popup blocker allows it; point it at the URL once we have it
+  const tab = go ? window.open("", "_blank") : null;
+  if (tab) tab.opener = null;
+  try {
+    // ?t= defeats GitHub's 60 s cache so a fresh URL shows up straight away
+    const r = await fetch(`https://api.github.com/gists/${id}?t=${Date.now()}`, { cache: "no-store" });
+    if (!r.ok) throw Error(r.status === 404 ? "Gist not found" : "GitHub answered " + r.status);
+    const files = (await r.json()).files || {};
+    const url = ((files[FILE] || Object.values(files)[0] || {}).content || "").trim();
+    if (!/^https?:\/\/\S+$/.test(url)) throw Error("The gist has no URL in it yet");
+    show(url); msg("Synced");
+    if (tab) tab.location = url; else if (go) msg("Synced - pop-up blocked, press Open URL", true);
+  } catch (e) { if (tab) tab.close(); msg(e.message, true); }
+}
+
+$("sync").addEventListener("click", () => sync());
+$("id").addEventListener("keydown", e => { if (e.key === "Enter") sync(); });
+$("open").addEventListener("click", () => { window.open($("url").value, "_blank", "noopener"); });
+$("copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("url").value); msg("Copied"); } catch (e) { msg("Copy failed: " + e.message, true); }
+});
+
+// ---- saved Gists: only nicknames are ever drawn; the ID stays in storage until Sync/Open uses it ----
+function render() {
+  $("list").replaceChildren(...saved.map((s, i) => {
+    const row = document.createElement("div"), name = document.createElement("span");
+    row.className = "item"; row.append(name);
+    if (i === edit) {
+      const box = Object.assign(document.createElement("input"), { value: s.name, maxLength: 30 });
+      const done = () => { const n = box.value.trim(); if (!n) return msg("Give it a nickname", true); s.name = n; edit = -1; store(); render(); msg("Renamed"); };
+      box.onkeydown = e => { if (e.key === "Enter") done(); if (e.key === "Escape") { edit = -1; render(); } };
+      row.replaceChildren(box, btn("OK", done), btn("No", () => { edit = -1; render(); }, "grey"));
+      setTimeout(() => box.focus());
+    } else if (i === askDel) {
+      name.textContent = `Delete “${s.name}”?`;
+      row.append(btn("Yes", () => { saved.splice(i, 1); askDel = -1; store(); render(); msg("Deleted"); }, "del"), btn("No", () => { askDel = -1; render(); }, "grey"));
+    } else {
+      name.textContent = s.name;   // textContent, so a nickname can never inject HTML
+      row.append(btn("Sync/Open", () => sync(s.id, true)), btn("✏️", () => { edit = i; render(); }, "grey"), btn("✕", () => { askDel = i; render(); }, "del"));
+    }
+    return row;
+  }));
+  if (!saved.length) $("list").textContent = "Nothing saved yet";
+}
+
+// shortcut: token kept in localStorage (readable by anything on this page's origin) and newest 100 gists only; use a short expiry, add paging if you pass 100
+const tokenState = () => { $("token").value = ""; $("token").placeholder = get("token") ? "token saved - paste a new one to replace" : "paste GitHub token (ghp_… or github_pat_…)"; };
+async function importMine() {
+  const t = get("token");
+  if (!t) { $("tok").open = true; $("token").focus(); return msg("Add a GitHub token first (see below)", true); }
+  msg("Importing…");
+  try {
+    const r = await fetch("https://api.github.com/gists?per_page=100", { cache: "no-store", headers: { Authorization: "Bearer " + t } });
+    if (r.status === 401) throw Error("GitHub rejected the token (expired or wrong?)");
+    if (!r.ok) throw Error("GitHub answered " + r.status);
+    const found = (await r.json()).filter(g => g.files[FILE] && !saved.some(s => s.id === g.id));
+    found.forEach(g => saved.push({ name: (g.description || g.id.slice(0, 7)).slice(0, 30), id: g.id }));
+    store(); render(); msg(found.length ? `Imported ${found.length}` : "Nothing new to import");
+  } catch (e) { msg(e.message, true); }
+}
+function saveToken() {
+  const t = $("token").value.trim();
+  if (t) put("token", t); else localStorage.removeItem("token");
+  tokenState(); msg(t ? "Token saved" : "Token removed");
+}
+$("tsave").addEventListener("click", saveToken);
+$("token").addEventListener("keydown", e => { if (e.key === "Enter") saveToken(); });
+$("tget").addEventListener("click", () => window.open("https://github.com/settings/tokens/new?scopes=gist&description=LANRemote%20page", "_blank", "noopener"));
+tokenState();
+$("import").addEventListener("click", importMine);
+$("mine").addEventListener("click", () => window.open("https://gist.github.com/Kyrunter3", "_blank", "noopener"));
+$("save").addEventListener("click", () => {
+  if (!idOf()) return msg("Type or paste a Gist ID first", true);
+  $("saverow").hidden = false; $("nick").focus();
+});
+function keep() {
+  const id = idOf(), name = $("nick").value.trim();
+  if (!name) return msg("Give it a nickname", true);
+  const old = saved.find(s => s.id === id);
+  if (old) old.name = name; else saved.push({ name, id });   // the same ID twice would only be clutter
+  store(); render(); $("nick").value = ""; $("saverow").hidden = true; msg(`Saved as “${name}”`);
+}
+$("ok").addEventListener("click", keep);
+$("no").addEventListener("click", () => { $("nick").value = ""; $("saverow").hidden = true; });
+$("nick").addEventListener("keydown", e => { if (e.key === "Enter") keep(); if (e.key === "Escape") $("no").click(); });
+
+if (get("id")) $("id").value = get("id");
+render();
+</script>
