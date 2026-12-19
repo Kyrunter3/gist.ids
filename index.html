@@ -26,8 +26,9 @@
   @media (min-width: 820px) and (hover: hover) and (pointer: fine) {
     body { max-width: 900px; margin: 8vh auto; padding: 30px 36px 34px; font-size: 14px; border-radius: 14px; box-shadow: 0 12px 48px #0009;
            display: grid; grid-template-columns: 1fr 1fr; column-gap: 40px; align-items: start; }
-    .desk { display: block; grid-column: 1 / -1; margin: 0 0 24px; padding-bottom: 14px; border-bottom: 1px solid #2a2f3d; font-size: 20px; font-weight: 600; }
+    .desk { display: flex; align-items: center; gap: 10px; grid-column: 1 / -1; margin: 0 0 24px; padding-bottom: 14px; border-bottom: 1px solid #2a2f3d; font-size: 20px; font-weight: 600; }
     .col:last-of-type { padding-left: 40px; border-left: 1px solid #2a2f3d; }
+    .desk img { width: 32px; height: 32px; }   /* text stays 20px; the icon is a bit bigger */
     input { padding: 9px 10px; font-size: 13px; }
     button { padding: 9px 16px; transition: filter .15s; }
     button:not(:disabled):hover { filter: brightness(1.15); }
@@ -38,7 +39,7 @@
     #msg { margin: -4px 0 16px; }
   }
 </style>
-<h1 class="desk">LANRemote Gist Link</h1>
+<h1 class="desk"><img id="logo" alt="">KyGit</h1>
 <div class="col">
 <label for="id">Gist ID</label>
 <div class="row"><input id="id" placeholder="paste Gist ID (or gist link)" spellcheck="false"><button id="save" title="Save this Gist ID">💾</button><button id="sync">Sync</button></div>
@@ -170,6 +171,7 @@ $("ok").addEventListener("click", keep);
 $("no").addEventListener("click", () => { $("nick").value = ""; $("saverow").hidden = true; });
 $("nick").addEventListener("keydown", e => { if (e.key === "Enter") keep(); if (e.key === "Escape") $("no").click(); });
 
+$("logo").src = document.querySelector('link[rel~="icon"]').href;   // reuse the tab icon, no second copy in the file
 if (get("id")) $("id").value = get("id");
 render();
 </script>
