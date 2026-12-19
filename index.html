@@ -22,16 +22,36 @@
   details { margin-top: 14px; color: #9aa3b5; }
   summary { cursor: pointer; margin-bottom: 6px; }
   details ol { margin: 6px 0 0; padding-left: 18px; line-height: 1.5; }
+  .desk { display: none; }
+  @media (min-width: 820px) and (hover: hover) and (pointer: fine) {
+    body { max-width: 900px; margin: 8vh auto; padding: 30px 36px 34px; font-size: 14px; border-radius: 14px; box-shadow: 0 12px 48px #0009;
+           display: grid; grid-template-columns: 1fr 1fr; column-gap: 40px; align-items: start; }
+    .desk { display: block; grid-column: 1 / -1; margin: 0 0 24px; padding-bottom: 14px; border-bottom: 1px solid #2a2f3d; font-size: 20px; font-weight: 600; }
+    .col:last-of-type { padding-left: 40px; border-left: 1px solid #2a2f3d; }
+    input { padding: 9px 10px; font-size: 13px; }
+    button { padding: 9px 16px; transition: filter .15s; }
+    button:not(:disabled):hover { filter: brightness(1.15); }
+    input:focus-visible, button:focus-visible { outline: 2px solid #3b82f6; outline-offset: 1px; }
+    #list { max-height: 320px; }
+    .item { padding: 2px 6px; margin-bottom: 4px; border-radius: 6px; }
+    .item:hover { background: #232734; }
+    #msg { margin: -4px 0 16px; }
+  }
 </style>
+<h1 class="desk">LANRemote Gist Link</h1>
+<div class="col">
 <label for="id">Gist ID</label>
 <div class="row"><input id="id" placeholder="paste Gist ID (or gist link)" spellcheck="false"><button id="save" title="Save this Gist ID">💾</button><button id="sync">Sync</button></div>
 <div class="row" id="saverow" hidden><input id="nick" placeholder="nickname for this Gist" maxlength="30"><button id="ok">Save</button><button id="no" class="grey">Cancel</button></div>
 <label for="url">URL</label>
 <div class="row"><input id="url" readonly><button id="open" disabled>Open URL</button><button id="copy" disabled>Copy URL</button></div>
 <div id="msg"></div>
+</div>
+<div class="col">
 <label>Saved</label>
 <div id="list"></div>
-<div class="row" style="margin:12px 0 0"><button id="import" style="flex:1">Import my Gists</button><button id="mine" class="grey" style="flex:1">Load my Gist</button></div>
+<div class="row" style="margin:12px 0 6px"><button id="import" style="flex:1">Import my Gists</button></div>
+<div class="row"><button id="mine" class="grey" style="flex:1">My Gists</button><button id="repos" class="grey" style="flex:1">My Repos</button></div>
 <details id="tok">
   <summary>GitHub token (needed to import secret Gists)</summary>
   <div class="row"><input id="token" type="password" autocomplete="off" spellcheck="false"><button id="tsave">Save</button></div>
@@ -43,6 +63,7 @@
   </ol>
   <div>Stored only in this browser. Prefer a fine-grained token? Give it the account permission <b>Gists: Read</b>.</div>
 </details>
+</div>
 <script>
 const $ = id => document.getElementById(id);
 const FILE = "lanremote.txt";   // the file the launcher writes; falls back to the gist's first file
@@ -62,19 +83,19 @@ async function sync(id = idOf(), go = false) {
   show(""); msg("Syncing…");
   if (!id) return msg("That doesn't look like a Gist ID", true);
   put("id", id); $("id").value = id;
-  // open the tab now, inside the click, so the popup blocker allows it; point it at the URL once we have it
-  const tab = go ? window.open("", "_blank") : null;
-  if (tab) tab.opener = null;
   try {
     // ?t= defeats GitHub's 60 s cache so a fresh URL shows up straight away
     const r = await fetch(`https://api.github.com/gists/${id}?t=${Date.now()}`, { cache: "no-store" });
     if (!r.ok) throw Error(r.status === 404 ? "Gist not found" : "GitHub answered " + r.status);
     const files = (await r.json()).files || {};
     const url = ((files[FILE] || Object.values(files)[0] || {}).content || "").trim();
-    if (!/^https?:\/\/\S+$/.test(url)) throw Error("The gist has no URL in it yet");
+    if (!/^https?:\/\/\S+$/.test(url)) throw Error("No URL or Server Inactive 🔴");
     show(url); msg("Synced");
-    if (tab) tab.location = url; else if (go) msg("Synced - pop-up blocked, press Open URL", true);
-  } catch (e) { if (tab) tab.close(); msg(e.message, true); }
+    if (go) {   // only now, with a real URL in hand, open the tab
+      const tab = window.open(url, "_blank");
+      if (tab) tab.opener = null; else msg("Synced - pop-up blocked, press Open URL", true);
+    }
+  } catch (e) { msg(e.message, true); }
 }
 
 $("sync").addEventListener("click", () => sync());
@@ -133,6 +154,7 @@ $("tget").addEventListener("click", () => window.open("https://github.com/settin
 tokenState();
 $("import").addEventListener("click", importMine);
 $("mine").addEventListener("click", () => window.open("https://gist.github.com/Kyrunter3", "_blank", "noopener"));
+$("repos").addEventListener("click", () => window.open("https://github.com/Kyrunter3?tab=repositories", "_blank", "noopener"));
 $("save").addEventListener("click", () => {
   if (!idOf()) return msg("Type or paste a Gist ID first", true);
   $("saverow").hidden = false; $("nick").focus();
